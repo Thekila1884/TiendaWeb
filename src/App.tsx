@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
+  LayoutDashboard,
   LogOut,
   Mail,
   MapPin,
@@ -32,6 +33,7 @@ import {
   type Product,
 } from './data/products'
 import { PANAMA_LOCATIONS, districtsForProvince } from './data/panama'
+import { AdminPanel } from './components/admin/AdminPanel'
 import { GarmentArt } from './components/GarmentArt'
 import { ProductCard } from './components/ProductCard'
 import {
@@ -180,6 +182,9 @@ export default function App() {
   const [authEmail, setAuthEmail] = useState('')
   const [authNotice, setAuthNotice] = useState<string | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [catalogVersion, setCatalogVersion] = useState(0)
   const [accountOrders, setAccountOrders] = useState<AccountOrder[]>([])
   const [accountOrdersLoading, setAccountOrdersLoading] = useState(false)
   const [ordersVersion, setOrdersVersion] = useState(0)
@@ -263,7 +268,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [catalogVersion])
 
   // Sesión de usuario (Google / enlace mágico por correo)
   useEffect(() => {
@@ -281,6 +286,41 @@ export default function App() {
       subscription.subscription.unsubscribe()
     }
   }, [])
+
+  // Detecta si la cuenta tiene permisos de administración (RPC validada por RLS).
+  useEffect(() => {
+    const client = supabase
+    if (!client || !authUser) {
+      setIsAdmin(false)
+      return
+    }
+    let cancelled = false
+    setIsAdmin(false)
+    const checkAdmin = async () => {
+      try {
+        const { data, error } = await client.rpc('vestia_is_admin')
+        if (cancelled) return
+        if (error) {
+          console.warn('No se pudo verificar el rol de administrador:', error.message)
+          setIsAdmin(false)
+          return
+        }
+        setIsAdmin(data === true)
+      } catch (error) {
+        if (cancelled) return
+        console.warn('No se pudo verificar el rol de administrador:', error)
+        setIsAdmin(false)
+      }
+    }
+    void checkAdmin()
+    return () => {
+      cancelled = true
+    }
+  }, [authUser])
+
+  useEffect(() => {
+    if (!isAdmin) setAdminOpen(false)
+  }, [isAdmin])
 
   // Al iniciar sesión: trae favoritos guardados y fusiona los locales.
   useEffect(() => {
@@ -373,7 +413,8 @@ export default function App() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  const overlayOpen = cartOpen || menuOpen || authOpen || Boolean(quickView) || mobileSearchOpen
+  const overlayOpen =
+    cartOpen || menuOpen || authOpen || Boolean(quickView) || mobileSearchOpen || adminOpen
   useEffect(() => {
     if (!overlayOpen) return
     const previous = document.body.style.overflow
@@ -385,7 +426,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || adminOpen) return
       if (quickView) setQuickView(null)
       else if (authOpen) setAuthOpen(false)
       else if (cartOpen) closeCart()
@@ -395,7 +436,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [quickView, authOpen, cartOpen, menuOpen, mobileSearchOpen, closeCart])
+  }, [quickView, authOpen, cartOpen, menuOpen, mobileSearchOpen, adminOpen, closeCart])
 
   const [timeLeft, setTimeLeft] = useState({ h: '00', m: '00', s: '00' })
   useEffect(() => {
@@ -728,6 +769,21 @@ export default function App() {
     setAuthNotice(null)
   }
 
+  const openAdminPanel = () => {
+    if (!isAdmin) return
+    setAuthOpen(false)
+    setAdminOpen(true)
+  }
+
+  const closeAdminPanel = () => {
+    setAdminOpen(false)
+    setOrdersVersion((value) => value + 1)
+  }
+
+  const refreshStoreCatalog = useCallback(() => {
+    setCatalogVersion((value) => value + 1)
+  }, [])
+
   const authRedirectUrl = `${window.location.origin}${window.location.pathname}`
 
   const handleGoogleLogin = async () => {
@@ -789,6 +845,8 @@ export default function App() {
     setAuthNotice(null)
     setAuthError(null)
     setAuthOpen(false)
+    setAdminOpen(false)
+    setIsAdmin(false)
     showToast('Sesión cerrada')
   }
 
@@ -901,6 +959,18 @@ export default function App() {
             <button type="button" className="icon-plain header__search-mobile" onClick={() => setMobileSearchOpen(true)} aria-label="Buscar">
               <Search size={21} />
             </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className="header__admin"
+                onClick={openAdminPanel}
+                aria-label="Abrir panel de administración"
+                title="Panel de administración"
+              >
+                <LayoutDashboard size={19} />
+                <span>Panel</span>
+              </button>
+            )}
             <button
               type="button"
               className="header__account"
@@ -1587,6 +1657,11 @@ export default function App() {
               </button>
             </nav>
             <div className="side-menu__foot">
+              {isAdmin && (
+                <button type="button" className="btn btn--butter btn--block" onClick={() => { setMenuOpen(false); openAdminPanel() }}>
+                  <LayoutDashboard size={17} /> Panel de administración
+                </button>
+              )}
               <button type="button" className="btn btn--ink btn--block" onClick={() => { setMenuOpen(false); openAuthModal() }}>
                 <User size={17} /> {authUser ? `Hola, ${authUser.name.split(' ')[0]}` : 'Ingresar con Google'}
               </button>
@@ -1765,9 +1840,14 @@ export default function App() {
                   {authUser.email}
                   {isSupabaseConfigured ? ' · Sesión iniciada' : ''}
                 </p>
+                {isAdmin && (
+                  <p className="auth-admin-badge">
+                    <ShieldCheck size={15} aria-hidden="true" /> Administrador/a · Puedes gestionar la tienda
+                  </p>
+                )}
                 <div className="auth-account">
                   <div className="auth-account__head">
-                    <strong>Mis últimos pedidos</strong>
+                    <strong>{isAdmin ? 'Pedidos recientes de la tienda' : 'Mis últimos pedidos'}</strong>
                     <span>
                       {accountOrdersLoading
                         ? 'Cargando…'
@@ -1798,8 +1878,17 @@ export default function App() {
                       ))}
                     </ul>
                   )}
-                  <p className="auth-account__hint">Tus favoritos se guardan en tu cuenta y se sincronizan en este dispositivo.</p>
+                  <p className="auth-account__hint">
+                    {isAdmin
+                      ? 'Como administrador/a ves los pedidos más recientes de toda la tienda. Gestiona el catálogo y los envíos desde el panel.'
+                      : 'Tus favoritos se guardan en tu cuenta y se sincronizan en este dispositivo.'}
+                  </p>
                 </div>
+                {isAdmin && (
+                  <button type="button" className="btn btn--accent btn--block auth-modal__admin" onClick={openAdminPanel}>
+                    <LayoutDashboard size={17} /> Abrir panel de administración
+                  </button>
+                )}
                 <button type="button" className="btn btn--ink btn--block auth-modal__signout" onClick={handleSignOut} disabled={authBusy}>
                   <LogOut size={17} /> {authBusy ? 'Cerrando sesión…' : 'Cerrar sesión'}
                 </button>
@@ -1844,6 +1933,17 @@ export default function App() {
             )}
           </div>
         </div>
+      )}
+
+      {adminOpen && isAdmin && authUser && supabase && (
+        <AdminPanel
+          client={supabase}
+          user={authUser}
+          settings={settings}
+          onSettingsChange={setSettings}
+          onCatalogChanged={refreshStoreCatalog}
+          onClose={closeAdminPanel}
+        />
       )}
 
       {toast && (

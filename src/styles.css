@@ -513,6 +513,27 @@ a {
   background: rgba(21, 19, 26, 0.07);
 }
 
+.header__admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--butter);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: background-color 0.2s, transform 0.2s var(--ease);
+}
+
+.header__admin:hover {
+  background: #fff0a0;
+  transform: translateY(-1px);
+}
+
 .count-dot {
   position: absolute;
   top: 1px;
@@ -2922,6 +2943,27 @@ h2 {
   margin-top: 8px;
 }
 
+.auth-modal > p.auth-admin-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin: -8px auto 14px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff4c2;
+  color: #7a5200;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.auth-modal__admin {
+  margin-bottom: 8px;
+}
+
 .auth-account {
   margin: 4px 0 18px;
   padding: 16px;
@@ -3315,6 +3357,17 @@ h2 {
   }
 
   .header__account span {
+    display: none;
+  }
+
+  .header__admin {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .header__admin span {
     display: none;
   }
 
