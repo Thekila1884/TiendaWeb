@@ -275,13 +275,7 @@ export const PRODUCTS: Product[] = [
   },
 ]
 
-export const COUPONS: Record<string, { percent: number; label: string }> = {
-  BIENVENIDA: { percent: 15, label: '15% de descuento en tu primera compra' },
-  VESTIA10: { percent: 10, label: '10% de descuento en todo' },
-  LOOK15: { percent: 15, label: '15% extra en el look completo' },
-}
-
-export const FREE_SHIPPING_FROM = 35
+export const FREE_SHIPPING_FROM = 40
 export const SHIPPING_COST = 4.9
 
 export const formatPrice = (value: number) =>

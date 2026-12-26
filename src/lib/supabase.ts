@@ -1,5 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { ArtKey, Category, Product } from '../data/products'
+import {
+  FREE_SHIPPING_FROM,
+  SHIPPING_COST,
+  type ArtKey,
+  type Category,
+  type Product,
+} from '../data/products'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? ''
@@ -46,6 +52,24 @@ export type CouponRow = {
   code: string
   percent: number | string
   label: string
+}
+
+export type StoreSettingsRow = {
+  id: string
+  free_shipping_from: number | string
+  shipping_cost: number | string
+}
+
+export type StoreSettings = {
+  freeShippingFrom: number
+  shippingCost: number
+}
+
+// Valores por defecto si Supabase no está configurado o aún no hay fila en
+// public.vestia_settings. El administrador puede cambiarlos desde la base.
+export const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  freeShippingFrom: FREE_SHIPPING_FROM,
+  shippingCost: SHIPPING_COST,
 }
 
 const ART_KEYS: ArtKey[] = [
@@ -108,6 +132,19 @@ export function mapCouponRow(row: CouponRow): { code: string; percent: number; l
     code: row.code,
     percent: Number(row.percent) || 0,
     label: row.label,
+  }
+}
+
+export function mapSettingsRow(row: Partial<StoreSettingsRow> | null | undefined): StoreSettings {
+  const freeShippingFrom = Number(row?.free_shipping_from)
+  const shippingCost = Number(row?.shipping_cost)
+  return {
+    freeShippingFrom:
+      Number.isFinite(freeShippingFrom) && freeShippingFrom >= 0
+        ? freeShippingFrom
+        : DEFAULT_STORE_SETTINGS.freeShippingFrom,
+    shippingCost:
+      Number.isFinite(shippingCost) && shippingCost >= 0 ? shippingCost : DEFAULT_STORE_SETTINGS.shippingCost,
   }
 }
 

@@ -18,7 +18,6 @@ import {
   ShoppingBag,
   Sparkles,
   Star,
-  Tag,
   Trash2,
   Truck,
   User,
@@ -26,10 +25,7 @@ import {
 } from 'lucide-react'
 import {
   CATEGORIES,
-  COUPONS,
-  FREE_SHIPPING_FROM,
   PRODUCTS,
-  SHIPPING_COST,
   discountPercent,
   formatPrice,
   type Category,
@@ -39,15 +35,17 @@ import { PANAMA_LOCATIONS, districtsForProvince } from './data/panama'
 import { GarmentArt } from './components/GarmentArt'
 import { ProductCard } from './components/ProductCard'
 import {
+  DEFAULT_STORE_SETTINGS,
   isSupabaseConfigured,
   mapAuthUser,
-  mapCouponRow,
   mapProductRow,
+  mapSettingsRow,
   orderErrorMessage,
   supabase,
   type AuthUser,
-  type CouponRow,
   type ProductRow,
+  type StoreSettings,
+  type StoreSettingsRow,
 } from './lib/supabase'
 
 type CartItem = { key: string; productId: string; size: string; color: string; qty: number }
@@ -167,8 +165,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 export default function App() {
   const [cart, setCart] = useState<CartItem[]>(() => readStorage<CartItem[]>('vestia-cart', []))
   const [favorites, setFavorites] = useState<string[]>(() => readStorage<string[]>('vestia-favs', []))
-  const [coupon, setCoupon] = useState('')
-  const [couponInput, setCouponInput] = useState('')
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS)
   const [cartOpen, setCartOpen] = useState(false)
   const [checkoutStep, setCheckoutStep] = useState<CheckoutStep>('cart')
   const [delivery, setDelivery] = useState<DeliveryForm>(EMPTY_DELIVERY)
@@ -176,7 +173,6 @@ export default function App() {
   const [lastOrder, setLastOrder] = useState<OrderSummary | null>(null)
   const [submittingOrder, setSubmittingOrder] = useState(false)
   const [products, setProducts] = useState<Product[]>(PRODUCTS)
-  const [coupons, setCoupons] = useState<Record<string, { percent: number; label: string }>>(COUPONS)
   const [menuOpen, setMenuOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [authUser, setAuthUser] = useState<AuthUser | null>(null)
@@ -229,21 +225,25 @@ export default function App() {
     }
   }, [cart, favorites])
 
-  // Catálogo y cupones desde Supabase (si está configurado). Si falla, se
-  // conserva el catálogo local como respaldo para que la tienda siga visible.
+  // Catálogo y configuración de envío desde Supabase (si está configurado). Si
+  // falla, se conservan el catálogo y los ajustes locales como respaldo.
   useEffect(() => {
     const client = supabase
     if (!client) return
     let cancelled = false
-    const loadCatalog = async () => {
-      const [productsResult, couponsResult] = await Promise.all([
+    const loadStoreData = async () => {
+      const [productsResult, settingsResult] = await Promise.all([
         client
-          .from('products')
+          .from('vestia_products')
           .select('id,name,category,price,old_price,rating,reviews,art,tile,description,colors,sizes,deal,stock_left,collection,image_url')
           .eq('is_active', true)
           .order('sort_order', { ascending: true })
           .order('name', { ascending: true }),
-        client.from('coupons').select('code,percent,label').eq('active', true),
+        client
+          .from('vestia_settings')
+          .select('id,free_shipping_from,shipping_cost')
+          .eq('id', 'store')
+          .maybeSingle(),
       ])
       if (cancelled) return
 
@@ -253,18 +253,13 @@ export default function App() {
         setProducts((productsResult.data as ProductRow[]).map(mapProductRow))
       }
 
-      if (couponsResult.error) {
-        console.warn('No se pudieron cargar los cupones desde Supabase:', couponsResult.error.message)
-      } else if (couponsResult.data && couponsResult.data.length > 0) {
-        const nextCoupons: Record<string, { percent: number; label: string }> = {}
-        for (const row of couponsResult.data as CouponRow[]) {
-          const mapped = mapCouponRow(row)
-          nextCoupons[mapped.code] = { percent: mapped.percent, label: mapped.label }
-        }
-        setCoupons(nextCoupons)
+      if (settingsResult.error) {
+        console.warn('No se pudo cargar la configuración de envío desde Supabase:', settingsResult.error.message)
+      } else if (settingsResult.data) {
+        setSettings(mapSettingsRow(settingsResult.data as StoreSettingsRow))
       }
     }
-    void loadCatalog()
+    void loadStoreData()
     return () => {
       cancelled = true
     }
@@ -293,14 +288,14 @@ export default function App() {
     if (!client || !authUser) return
     let cancelled = false
     const syncFavorites = async () => {
-      const { data, error } = await client.from('favorites').select('product_id').eq('user_id', authUser.id)
+      const { data, error } = await client.from('vestia_favorites').select('product_id').eq('user_id', authUser.id)
       if (cancelled || error) return
       const remoteIds = (data ?? []).map((row) => String(row.product_id))
       const localFavorites = favorites
       const missing = localFavorites.filter((id) => !remoteIds.includes(id))
       if (missing.length > 0) {
         await client
-          .from('favorites')
+          .from('vestia_favorites')
           .upsert(
             missing.map((productId) => ({ user_id: authUser.id, product_id: productId })),
             { onConflict: 'user_id,product_id', ignoreDuplicates: true },
@@ -327,8 +322,8 @@ export default function App() {
     setAccountOrdersLoading(true)
     const loadOrders = async () => {
       const { data, error } = await client
-        .from('orders')
-        .select('number,total,status,created_at,order_items(name,qty)')
+        .from('vestia_orders')
+        .select('number,total,status,created_at,order_items:vestia_order_items(name,qty)')
         .order('created_at', { ascending: false })
         .limit(5)
       if (cancelled) return
@@ -364,7 +359,7 @@ export default function App() {
       showToast('El enlace de baja necesita la conexión con Supabase.')
       return
     }
-    void client.rpc('unsubscribe_newsletter', { p_token: token }).then(({ data, error }) => {
+    void client.rpc('vestia_unsubscribe_newsletter', { p_token: token }).then(({ data, error }) => {
       if (error) showToast('No pudimos procesar la baja. Inténtalo de nuevo.')
       else if (data) showToast('Listo: ya no recibirás correos de ofertas.')
       else showToast('Ese enlace de baja ya no es válido.')
@@ -452,8 +447,8 @@ export default function App() {
     const client = supabase
     if (client && authUser) {
       const request = exists
-        ? client.from('favorites').delete().eq('user_id', authUser.id).eq('product_id', id)
-        : client.from('favorites').insert({ user_id: authUser.id, product_id: id })
+        ? client.from('vestia_favorites').delete().eq('user_id', authUser.id).eq('product_id', id)
+        : client.from('vestia_favorites').insert({ user_id: authUser.id, product_id: id })
       void request.then(({ error }) => {
         if (error) console.warn('No se pudo sincronizar el favorito:', error.message)
       })
@@ -489,13 +484,18 @@ export default function App() {
 
   const cartCount = cart.reduce((total, item) => total + item.qty, 0)
   const subtotal = money(cartDetails.reduce((total, item) => total + item.product.price * item.qty, 0))
-  const activeCoupon = coupon ? coupons[coupon] : undefined
-  const discountedSubtotal = activeCoupon ? money((subtotal * (100 - activeCoupon.percent)) / 100) : subtotal
-  const discount = money(subtotal - discountedSubtotal)
-  const shipping = discountedSubtotal === 0 || discountedSubtotal >= FREE_SHIPPING_FROM ? 0 : SHIPPING_COST
-  const total = money(discountedSubtotal + shipping)
-  const missingForFree = money(Math.max(0, FREE_SHIPPING_FROM - discountedSubtotal))
-  const freeShippingProgress = Math.min(100, Math.round((discountedSubtotal / FREE_SHIPPING_FROM) * 100))
+  const shipping =
+    subtotal === 0 || subtotal >= settings.freeShippingFrom ? 0 : settings.shippingCost
+  const total = money(subtotal + shipping)
+  const missingForFree = money(Math.max(0, settings.freeShippingFrom - subtotal))
+  const freeShippingProgress =
+    settings.freeShippingFrom > 0
+      ? Math.min(100, Math.round((subtotal / settings.freeShippingFrom) * 100))
+      : 100
+  const freeShippingCopy =
+    settings.freeShippingFrom > 0
+      ? `Envío gratis desde ${formatPrice(settings.freeShippingFrom)}`
+      : 'Envío gratis'
 
   const updateQty = (key: string, delta: number) => {
     setCart((current) =>
@@ -506,19 +506,6 @@ export default function App() {
   }
 
   const removeItem = (key: string) => setCart((current) => current.filter((item) => item.key !== key))
-
-  const applyCoupon = () => {
-    const code = couponInput.trim().toUpperCase()
-    if (!code) return
-    const found = coupons[code]
-    if (found) {
-      setCoupon(code)
-      setCouponInput('')
-      showToast(`Cupón aplicado: ${found.label}`)
-    } else {
-      showToast('Ese cupón no es válido. Prueba con BIENVENIDA')
-    }
-  }
 
   const districts = districtsForProvince(delivery.province)
 
@@ -565,7 +552,7 @@ export default function App() {
     if (client) {
       setSubmittingOrder(true)
       try {
-        const { data, error } = await client.rpc('create_order', {
+        const { data, error } = await client.rpc('vestia_create_order', {
           p_payload: {
             items: cartDetails.map((item) => ({
               productId: item.productId,
@@ -574,7 +561,6 @@ export default function App() {
               qty: item.qty,
             })),
             customer,
-            coupon: coupon || null,
           },
         })
         if (error) {
@@ -628,8 +614,8 @@ export default function App() {
           lineTotal: money(item.product.price * item.qty),
         })),
         subtotal,
-        discount,
-        coupon: coupon || null,
+        discount: 0,
+        coupon: null,
         shipping,
         total,
         customer,
@@ -647,8 +633,6 @@ export default function App() {
 
     setLastOrder(order)
     setCart([])
-    setCoupon('')
-    setCouponInput('')
     setCheckoutStep('success')
     if (client && authUser) setOrdersVersion((value) => value + 1)
   }
@@ -671,8 +655,6 @@ export default function App() {
       }
       return next
     })
-    const lookCoupon = coupons.LOOK15
-    if (lookCoupon && (!coupon || (coupons[coupon]?.percent ?? 0) < lookCoupon.percent)) setCoupon('LOOK15')
     setToast(null)
     setCartOpen(true)
   }
@@ -706,8 +688,6 @@ export default function App() {
     .map((id) => findProduct(id))
     .filter((product): product is Product => Boolean(product))
   const lookSubtotal = lookProducts.reduce((sum, product) => sum + product.price, 0)
-  const lookCoupon = coupons.LOOK15 ?? COUPONS.LOOK15
-  const lookPrice = money((lookSubtotal * (100 - lookCoupon.percent)) / 100)
 
   const submitNewsletter = async (event: FormEvent) => {
     event.preventDefault()
@@ -725,7 +705,7 @@ export default function App() {
     }
     setNewsletterSubmitting(true)
     try {
-      const { error } = await client.rpc('subscribe_newsletter', { p_email: email, p_source: 'web' })
+      const { error } = await client.rpc('vestia_subscribe_newsletter', { p_email: email, p_source: 'web' })
       if (error) throw error
       setNewsletterDone(true)
       void client.functions
@@ -818,9 +798,9 @@ export default function App() {
     <div className="page">
       <div className="announce">
         <div className="announce__track">
-          <span>Envío gratis desde $35 en todo Panamá</span>
+          <span>{freeShippingCopy} en todo Panamá</span>
           <i aria-hidden="true" />
-          <span>Cupón <strong>BIENVENIDA</strong>: 15% en tu primera compra</span>
+          <span>Pago contra entrega al recibir tu pedido</span>
           <i aria-hidden="true" />
           <span>Devoluciones fáciles por 30 días</span>
         </div>
@@ -947,7 +927,7 @@ export default function App() {
           <div className="container hero__inner">
             <div className="hero__copy">
               <h1 id="hero-title">Viste como <em>te sientes.</em></h1>
-              <p>Ropa cómoda, colorida y a tu precio. Envío gratis desde $35 en todo Panamá.</p>
+              <p>Ropa cómoda, colorida y a tu precio. {freeShippingCopy} en todo Panamá.</p>
               <button type="button" className="btn btn--butter" onClick={() => scrollTo('catalogo')}>
                 Ver la colección
                 <ArrowRight size={18} />
@@ -981,9 +961,9 @@ export default function App() {
                 <i>✦</i>
                 <span>Pago contra entrega: pagas al recibir tu pedido</span>
                 <i>✦</i>
-                <span>Cupón BIENVENIDA: 15% de descuento</span>
+                <span>Devoluciones fáciles por 30 días</span>
                 <i>✦</i>
-                <span>Envío gratis desde $35</span>
+                <span>{freeShippingCopy}</span>
                 <i>✦</i>
               </div>
             ))}
@@ -1123,8 +1103,8 @@ export default function App() {
         <section className="look" aria-labelledby="look-title">
           <div className="container look__grid">
             <div className="look__copy">
-              <h2 id="look-title">Un look completo, menos en la bolsa.</h2>
-              <p>Vestido de lino, bolso tejido y sandalias de tiras. Se combinan entre sí y cuestan 15% menos juntos.</p>
+              <h2 id="look-title">Un look completo, listo para estrenar.</h2>
+              <p>Vestido de lino, bolso tejido y sandalias de tiras. Se combinan entre sí para un look completo.</p>
               <ul className="look__list">
                 {lookProducts.map((product) => (
                   <li key={product.id}>
@@ -1147,8 +1127,7 @@ export default function App() {
               </ul>
               <div className="look__buy">
                 <div className="look__price">
-                  <strong>{formatPrice(lookPrice)}</strong>
-                  <s>{formatPrice(lookSubtotal)}</s>
+                  <strong>{formatPrice(lookSubtotal)}</strong>
                 </div>
                 <button type="button" className="btn btn--ink" onClick={addLook}>
                   Añadir look a la bolsa
@@ -1167,7 +1146,6 @@ export default function App() {
               <div className="look-tile look-tile--three" style={{ backgroundColor: '#d3eadf' }}>
                 <GarmentArt art="sandals" label="" />
               </div>
-              <span className="look__seal">-15%</span>
             </div>
           </div>
         </section>
@@ -1176,10 +1154,13 @@ export default function App() {
           <div className="container newsletter__grid">
             <div className="newsletter__copy">
               <h2 id="newsletter-title">Las mejores ofertas, antes que nadie.</h2>
-              <p>Recibe lanzamientos, descuentos y cupones directo a tu correo. Sin spam, solo moda que vale la pena.</p>
+              <p>Recibe lanzamientos, descuentos y novedades directo a tu correo. Sin spam, solo moda que vale la pena.</p>
               <ul className="newsletter__perks">
                 <li><Sparkles size={17} aria-hidden="true" /> Acceso anticipado a cada temporada</li>
-                <li><Tag size={17} aria-hidden="true" /> Cupones solo para suscriptores</li>
+                <li>
+                  <Truck size={17} aria-hidden="true" />{' '}
+                  {settings.freeShippingFrom > 0 ? `${freeShippingCopy} en tus compras` : 'Envío gratis en tus compras'}
+                </li>
               </ul>
             </div>
 
@@ -1187,7 +1168,7 @@ export default function App() {
               <div className="newsletter__success" role="status">
                 <span className="newsletter__check"><Check size={24} /></span>
                 <h3>Ya estás en la lista.</h3>
-                <p>Enviaremos las próximas ofertas a <strong>{newsletterEmail.trim()}</strong>. El 15% de bienvenida va incluido en tu primer correo.</p>
+                <p>Enviaremos las próximas ofertas a <strong>{newsletterEmail.trim()}</strong>.</p>
               </div>
             ) : (
               <form className="newsletter__form" onSubmit={submitNewsletter} noValidate>
@@ -1324,31 +1305,9 @@ export default function App() {
                       ))}
                     </ul>
 
-                    <div className="cart-coupon">
-                      {coupon && activeCoupon ? (
-                        <div className="cart-coupon__applied">
-                          <span><Tag size={15} aria-hidden="true" /> <strong>{coupon}</strong> · {activeCoupon.label}</span>
-                          <button type="button" className="icon-plain" onClick={() => { setCoupon(''); showToast('Cupón removido') }} aria-label="Quitar cupón"><X size={15} /></button>
-                        </div>
-                      ) : (
-                        <div className="cart-coupon__form">
-                          <Tag size={16} aria-hidden="true" />
-                          <input
-                            value={couponInput}
-                            onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
-                            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyCoupon() } }}
-                            placeholder="Código de cupón"
-                            aria-label="Código de cupón"
-                          />
-                          <button type="button" onClick={applyCoupon}>Aplicar</button>
-                        </div>
-                      )}
-                    </div>
-
                     <footer className="cart-summary">
                       <dl>
                         <div><dt>Subtotal</dt><dd>{formatPrice(subtotal)}</dd></div>
-                        {discount > 0 && <div className="cart-summary__discount"><dt>Descuento ({activeCoupon?.percent}%)</dt><dd>-{formatPrice(discount)}</dd></div>}
                         <div><dt>Envío</dt><dd>{shipping === 0 ? 'Gratis' : formatPrice(shipping)}</dd></div>
                         <div className="cart-summary__total"><dt>Total</dt><dd>{formatPrice(total)}</dd></div>
                       </dl>
@@ -1534,7 +1493,6 @@ export default function App() {
                 <footer className="cart-summary checkout__foot">
                   <dl>
                     <div><dt>Subtotal</dt><dd>{formatPrice(subtotal)}</dd></div>
-                    {discount > 0 && <div className="cart-summary__discount"><dt>Descuento ({activeCoupon?.percent}%)</dt><dd>-{formatPrice(discount)}</dd></div>}
                     <div><dt>Envío</dt><dd>{shipping === 0 ? 'Gratis' : formatPrice(shipping)}</dd></div>
                     <div className="cart-summary__total"><dt>Total a pagar al recibir</dt><dd>{formatPrice(total)}</dd></div>
                   </dl>
@@ -1782,7 +1740,7 @@ export default function App() {
               </div>
               <p className="product-modal__delivery">
                 <Truck size={16} aria-hidden="true" />
-                Llega en 2 a 4 días hábiles · Envío gratis desde $35
+                Llega en 2 a 4 días hábiles · {freeShippingCopy}
               </p>
               <p className="product-modal__returns">
                 <RotateCcw size={15} aria-hidden="true" />

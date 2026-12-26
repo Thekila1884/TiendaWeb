@@ -1,6 +1,11 @@
--- Vestia (TiendaWeb) · esquema inicial para Supabase
--- Ejecutar una sola vez en un proyecto nuevo de Supabase (SQL Editor o `supabase db push`).
--- El catálogo inicial y los cupones están en supabase/seed.sql.
+-- Vestia (TiendaWeb) · esquema inicial en el proyecto Supabase compartido con Cenit
+-- Ejecutar una sola vez en el SQL Editor del proyecto compartido (fnnsksnzrxixmrupfnlx)
+-- o con `supabase db push` después de `supabase link`.
+-- Todas las tablas, funciones, triggers, índices y políticas usan el prefijo vestia_
+-- para convivir con Cenit (que usa este proyecto para Storage, bucket CenIT).
+-- El catálogo inicial está en supabase/seed.sql.
+-- Cupones: la tabla y la lógica de `vestia_create_order` se conservan para el futuro,
+-- aunque la tienda no muestra cupones por ahora y el seed no crea cupones activos.
 
 create extension if not exists pgcrypto;
 
@@ -8,7 +13,7 @@ create extension if not exists pgcrypto;
 -- Utilidades generales
 -- ---------------------------------------------------------------------------
 
-create or replace function public.set_updated_at()
+create or replace function public.vestia_set_updated_at()
 returns trigger
 language plpgsql
 as $$
@@ -22,7 +27,7 @@ $$;
 -- Perfiles y administradores
 -- ---------------------------------------------------------------------------
 
-create table if not exists public.profiles (
+create table if not exists public.vestia_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   full_name text,
   email text,
@@ -31,34 +36,34 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
-drop trigger if exists profiles_set_updated_at on public.profiles;
-create trigger profiles_set_updated_at
-before update on public.profiles
-for each row execute function public.set_updated_at();
+drop trigger if exists vestia_profiles_set_updated_at on public.vestia_profiles;
+create trigger vestia_profiles_set_updated_at
+before update on public.vestia_profiles
+for each row execute function public.vestia_set_updated_at();
 
-alter table public.profiles enable row level security;
+alter table public.vestia_profiles enable row level security;
 
-drop policy if exists "profiles_select_own" on public.profiles;
-create policy "profiles_select_own"
-on public.profiles for select
+drop policy if exists "vestia_profiles_select_own" on public.vestia_profiles;
+create policy "vestia_profiles_select_own"
+on public.vestia_profiles for select
 to authenticated
 using (auth.uid() = id);
 
-drop policy if exists "profiles_update_own" on public.profiles;
-create policy "profiles_update_own"
-on public.profiles for update
+drop policy if exists "vestia_profiles_update_own" on public.vestia_profiles;
+create policy "vestia_profiles_update_own"
+on public.vestia_profiles for update
 to authenticated
 using (auth.uid() = id)
 with check (auth.uid() = id);
 
-create or replace function public.handle_new_user()
+create or replace function public.vestia_handle_new_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 begin
-  insert into public.profiles (id, full_name, email, avatar_url)
+  insert into public.vestia_profiles (id, full_name, email, avatar_url)
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
@@ -67,27 +72,27 @@ begin
   )
   on conflict (id) do update
     set email = excluded.email,
-        full_name = coalesce(public.profiles.full_name, excluded.full_name),
-        avatar_url = coalesce(public.profiles.avatar_url, excluded.avatar_url);
+        full_name = coalesce(public.vestia_profiles.full_name, excluded.full_name),
+        avatar_url = coalesce(public.vestia_profiles.avatar_url, excluded.avatar_url);
   return new;
 end;
 $$;
 
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
+drop trigger if exists vestia_on_auth_user_created on auth.users;
+create trigger vestia_on_auth_user_created
 after insert on auth.users
-for each row execute function public.handle_new_user();
+for each row execute function public.vestia_handle_new_user();
 
-create table if not exists public.admin_users (
+create table if not exists public.vestia_admin_users (
   user_id uuid primary key references auth.users(id) on delete cascade,
   created_at timestamptz not null default now()
 );
 
-alter table public.admin_users enable row level security;
+alter table public.vestia_admin_users enable row level security;
 
 -- Devuelve true para usuarios listados en admin_users o con
 -- app_metadata.role = 'admin' en su token.
-create or replace function public.is_admin()
+create or replace function public.vestia_is_admin()
 returns boolean
 language sql
 stable
@@ -96,19 +101,54 @@ set search_path = public, auth, pg_temp
 as $$
   select auth.uid() is not null
     and (
-      exists (select 1 from public.admin_users a where a.user_id = auth.uid())
+      exists (select 1 from public.vestia_admin_users a where a.user_id = auth.uid())
       or coalesce((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin', false)
     );
 $$;
 
-revoke all on function public.is_admin() from public;
-grant execute on function public.is_admin() to anon, authenticated, service_role;
+revoke all on function public.vestia_is_admin() from public;
+grant execute on function public.vestia_is_admin() to anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Configuración de la tienda (editable por administradores)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.vestia_settings (
+  id text primary key check (id = 'store'),
+  free_shipping_from numeric(10, 2) not null default 40.00 check (free_shipping_from >= 0),
+  shipping_cost numeric(10, 2) not null default 4.90 check (shipping_cost >= 0),
+  updated_at timestamptz not null default now()
+);
+
+insert into public.vestia_settings (id, free_shipping_from, shipping_cost)
+values ('store', 40.00, 4.90)
+on conflict (id) do nothing;
+
+drop trigger if exists vestia_settings_set_updated_at on public.vestia_settings;
+create trigger vestia_settings_set_updated_at
+before update on public.vestia_settings
+for each row execute function public.vestia_set_updated_at();
+
+alter table public.vestia_settings enable row level security;
+
+drop policy if exists "vestia_settings_read_public" on public.vestia_settings;
+create policy "vestia_settings_read_public"
+on public.vestia_settings for select
+to anon, authenticated
+using (true);
+
+drop policy if exists "vestia_settings_admin_write" on public.vestia_settings;
+create policy "vestia_settings_admin_write"
+on public.vestia_settings for all
+to authenticated
+using (public.vestia_is_admin())
+with check (public.vestia_is_admin());
 
 -- ---------------------------------------------------------------------------
 -- Catálogo
 -- ---------------------------------------------------------------------------
 
-create table if not exists public.products (
+create table if not exists public.vestia_products (
   id text primary key,
   name text not null,
   category text not null check (category in ('Mujer', 'Calzado', 'Accesorios')),
@@ -129,49 +169,49 @@ create table if not exists public.products (
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint products_colors_array check (jsonb_typeof(colors) = 'array'),
-  constraint products_sizes_nonempty check (cardinality(sizes) > 0)
+  constraint vestia_products_colors_array check (jsonb_typeof(colors) = 'array'),
+  constraint vestia_products_sizes_nonempty check (cardinality(sizes) > 0)
 );
 
-create index if not exists products_category_idx on public.products (category) where is_active;
+create index if not exists vestia_products_category_idx on public.vestia_products (category) where is_active;
 
-drop trigger if exists products_set_updated_at on public.products;
-create trigger products_set_updated_at
-before update on public.products
-for each row execute function public.set_updated_at();
+drop trigger if exists vestia_products_set_updated_at on public.vestia_products;
+create trigger vestia_products_set_updated_at
+before update on public.vestia_products
+for each row execute function public.vestia_set_updated_at();
 
-alter table public.products enable row level security;
+alter table public.vestia_products enable row level security;
 
-drop policy if exists "products_public_read" on public.products;
-create policy "products_public_read"
-on public.products for select
+drop policy if exists "vestia_products_read_public" on public.vestia_products;
+create policy "vestia_products_read_public"
+on public.vestia_products for select
 to anon, authenticated
-using (is_active or public.is_admin());
+using (is_active or public.vestia_is_admin());
 
-drop policy if exists "products_admin_insert" on public.products;
-create policy "products_admin_insert"
-on public.products for insert
+drop policy if exists "vestia_products_insert_admin" on public.vestia_products;
+create policy "vestia_products_insert_admin"
+on public.vestia_products for insert
 to authenticated
-with check (public.is_admin());
+with check (public.vestia_is_admin());
 
-drop policy if exists "products_admin_update" on public.products;
-create policy "products_admin_update"
-on public.products for update
+drop policy if exists "vestia_products_update_admin" on public.vestia_products;
+create policy "vestia_products_update_admin"
+on public.vestia_products for update
 to authenticated
-using (public.is_admin())
-with check (public.is_admin());
+using (public.vestia_is_admin())
+with check (public.vestia_is_admin());
 
-drop policy if exists "products_admin_delete" on public.products;
-create policy "products_admin_delete"
-on public.products for delete
+drop policy if exists "vestia_products_delete_admin" on public.vestia_products;
+create policy "vestia_products_delete_admin"
+on public.vestia_products for delete
 to authenticated
-using (public.is_admin());
+using (public.vestia_is_admin());
 
 -- Variantes por color/talla (stock futuro por variante; el catálogo actual
 -- usa las listas colors/sizes del producto).
-create table if not exists public.product_variants (
+create table if not exists public.vestia_product_variants (
   id uuid primary key default gen_random_uuid(),
-  product_id text not null references public.products(id) on delete cascade,
+  product_id text not null references public.vestia_products(id) on delete cascade,
   color_name text,
   size text,
   stock integer not null default 0 check (stock >= 0),
@@ -181,33 +221,33 @@ create table if not exists public.product_variants (
   unique (product_id, color_name, size)
 );
 
-create index if not exists product_variants_product_idx on public.product_variants (product_id);
+create index if not exists vestia_product_variants_product_idx on public.vestia_product_variants (product_id);
 
-drop trigger if exists product_variants_set_updated_at on public.product_variants;
-create trigger product_variants_set_updated_at
-before update on public.product_variants
-for each row execute function public.set_updated_at();
+drop trigger if exists vestia_product_variants_set_updated_at on public.vestia_product_variants;
+create trigger vestia_product_variants_set_updated_at
+before update on public.vestia_product_variants
+for each row execute function public.vestia_set_updated_at();
 
-alter table public.product_variants enable row level security;
+alter table public.vestia_product_variants enable row level security;
 
-drop policy if exists "variants_public_read" on public.product_variants;
-create policy "variants_public_read"
-on public.product_variants for select
+drop policy if exists "vestia_variants_read_public" on public.vestia_product_variants;
+create policy "vestia_variants_read_public"
+on public.vestia_product_variants for select
 to anon, authenticated
 using (true);
 
-drop policy if exists "variants_admin_write" on public.product_variants;
-create policy "variants_admin_write"
-on public.product_variants for all
+drop policy if exists "vestia_variants_write_admin" on public.vestia_product_variants;
+create policy "vestia_variants_write_admin"
+on public.vestia_product_variants for all
 to authenticated
-using (public.is_admin())
-with check (public.is_admin());
+using (public.vestia_is_admin())
+with check (public.vestia_is_admin());
 
 -- ---------------------------------------------------------------------------
 -- Cupones y favoritos
 -- ---------------------------------------------------------------------------
 
-create table if not exists public.coupons (
+create table if not exists public.vestia_coupons (
   code text primary key check (code = upper(code) and code ~ '^[A-Z0-9_-]{2,32}$'),
   percent integer not null check (percent between 1 and 100),
   label text not null,
@@ -216,50 +256,50 @@ create table if not exists public.coupons (
   updated_at timestamptz not null default now()
 );
 
-drop trigger if exists coupons_set_updated_at on public.coupons;
-create trigger coupons_set_updated_at
-before update on public.coupons
-for each row execute function public.set_updated_at();
+drop trigger if exists vestia_coupons_set_updated_at on public.vestia_coupons;
+create trigger vestia_coupons_set_updated_at
+before update on public.vestia_coupons
+for each row execute function public.vestia_set_updated_at();
 
-alter table public.coupons enable row level security;
+alter table public.vestia_coupons enable row level security;
 
-drop policy if exists "coupons_public_read" on public.coupons;
-create policy "coupons_public_read"
-on public.coupons for select
+drop policy if exists "vestia_coupons_read_public" on public.vestia_coupons;
+create policy "vestia_coupons_read_public"
+on public.vestia_coupons for select
 to anon, authenticated
-using (active or public.is_admin());
+using (active or public.vestia_is_admin());
 
-drop policy if exists "coupons_admin_write" on public.coupons;
-create policy "coupons_admin_write"
-on public.coupons for all
+drop policy if exists "vestia_coupons_write_admin" on public.vestia_coupons;
+create policy "vestia_coupons_write_admin"
+on public.vestia_coupons for all
 to authenticated
-using (public.is_admin())
-with check (public.is_admin());
+using (public.vestia_is_admin())
+with check (public.vestia_is_admin());
 
-create table if not exists public.favorites (
+create table if not exists public.vestia_favorites (
   user_id uuid not null references auth.users(id) on delete cascade,
-  product_id text not null references public.products(id) on delete cascade,
+  product_id text not null references public.vestia_products(id) on delete cascade,
   created_at timestamptz not null default now(),
   primary key (user_id, product_id)
 );
 
-alter table public.favorites enable row level security;
+alter table public.vestia_favorites enable row level security;
 
-drop policy if exists "favorites_select_own" on public.favorites;
-create policy "favorites_select_own"
-on public.favorites for select
+drop policy if exists "vestia_favorites_select_own" on public.vestia_favorites;
+create policy "vestia_favorites_select_own"
+on public.vestia_favorites for select
 to authenticated
 using (auth.uid() = user_id);
 
-drop policy if exists "favorites_insert_own" on public.favorites;
-create policy "favorites_insert_own"
-on public.favorites for insert
+drop policy if exists "vestia_favorites_insert_own" on public.vestia_favorites;
+create policy "vestia_favorites_insert_own"
+on public.vestia_favorites for insert
 to authenticated
 with check (auth.uid() = user_id);
 
-drop policy if exists "favorites_delete_own" on public.favorites;
-create policy "favorites_delete_own"
-on public.favorites for delete
+drop policy if exists "vestia_favorites_delete_own" on public.vestia_favorites;
+create policy "vestia_favorites_delete_own"
+on public.vestia_favorites for delete
 to authenticated
 using (auth.uid() = user_id);
 
@@ -267,7 +307,7 @@ using (auth.uid() = user_id);
 -- Suscriptores de ofertas (newsletter)
 -- ---------------------------------------------------------------------------
 
-create table if not exists public.newsletter_subscribers (
+create table if not exists public.vestia_newsletter_subscribers (
   id uuid primary key default gen_random_uuid(),
   email text not null unique check (email = lower(email)),
   user_id uuid references auth.users(id) on delete set null,
@@ -281,21 +321,21 @@ create table if not exists public.newsletter_subscribers (
   updated_at timestamptz not null default now()
 );
 
-drop trigger if exists newsletter_subscribers_set_updated_at on public.newsletter_subscribers;
-create trigger newsletter_subscribers_set_updated_at
-before update on public.newsletter_subscribers
-for each row execute function public.set_updated_at();
+drop trigger if exists vestia_newsletter_subscribers_set_updated_at on public.vestia_newsletter_subscribers;
+create trigger vestia_newsletter_subscribers_set_updated_at
+before update on public.vestia_newsletter_subscribers
+for each row execute function public.vestia_set_updated_at();
 
-alter table public.newsletter_subscribers enable row level security;
+alter table public.vestia_newsletter_subscribers enable row level security;
 
-drop policy if exists "newsletter_admin_read" on public.newsletter_subscribers;
-create policy "newsletter_admin_read"
-on public.newsletter_subscribers for select
+drop policy if exists "vestia_newsletter_admin_read" on public.vestia_newsletter_subscribers;
+create policy "vestia_newsletter_admin_read"
+on public.vestia_newsletter_subscribers for select
 to authenticated
-using (public.is_admin());
+using (public.vestia_is_admin());
 
 -- Alta o reactivación desde la web. Devuelve solo el estado, nunca el token.
-create or replace function public.subscribe_newsletter(p_email text, p_source text default 'web')
+create or replace function public.vestia_subscribe_newsletter(p_email text, p_source text default 'web')
 returns jsonb
 language plpgsql
 security definer
@@ -308,7 +348,7 @@ begin
     raise exception 'invalid_email';
   end if;
 
-  insert into public.newsletter_subscribers (email, user_id, source, status, unsubscribed_at, subscribed_at)
+  insert into public.vestia_newsletter_subscribers (email, user_id, source, status, unsubscribed_at, subscribed_at)
   values (
     v_email,
     auth.uid(),
@@ -320,21 +360,21 @@ begin
   on conflict (email) do update
     set status = 'subscribed',
         unsubscribed_at = null,
-        user_id = coalesce(public.newsletter_subscribers.user_id, excluded.user_id),
+        user_id = coalesce(public.vestia_newsletter_subscribers.user_id, excluded.user_id),
         source = excluded.source,
         subscribed_at = case
-          when public.newsletter_subscribers.status = 'unsubscribed' then now()
-          else public.newsletter_subscribers.subscribed_at
+          when public.vestia_newsletter_subscribers.status = 'unsubscribed' then now()
+          else public.vestia_newsletter_subscribers.subscribed_at
         end;
 
   return jsonb_build_object('ok', true);
 end;
 $$;
 
-revoke all on function public.subscribe_newsletter(text, text) from public;
-grant execute on function public.subscribe_newsletter(text, text) to anon, authenticated, service_role;
+revoke all on function public.vestia_subscribe_newsletter(text, text) from public;
+grant execute on function public.vestia_subscribe_newsletter(text, text) to anon, authenticated, service_role;
 
-create or replace function public.unsubscribe_newsletter(p_token uuid)
+create or replace function public.vestia_unsubscribe_newsletter(p_token uuid)
 returns boolean
 language plpgsql
 security definer
@@ -347,7 +387,7 @@ begin
     return false;
   end if;
 
-  update public.newsletter_subscribers
+  update public.vestia_newsletter_subscribers
      set status = 'unsubscribed',
          unsubscribed_at = now()
    where unsubscribe_token = p_token
@@ -357,7 +397,7 @@ begin
   -- Si ya estaba dada de baja, también se considera éxito.
   if v_updated = 0 then
     return exists (
-      select 1 from public.newsletter_subscribers
+      select 1 from public.vestia_newsletter_subscribers
        where unsubscribe_token = p_token
     );
   end if;
@@ -366,14 +406,14 @@ begin
 end;
 $$;
 
-revoke all on function public.unsubscribe_newsletter(uuid) from public;
-grant execute on function public.unsubscribe_newsletter(uuid) to anon, authenticated, service_role;
+revoke all on function public.vestia_unsubscribe_newsletter(uuid) from public;
+grant execute on function public.vestia_unsubscribe_newsletter(uuid) to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Pedidos
 -- ---------------------------------------------------------------------------
 
-create table if not exists public.orders (
+create table if not exists public.vestia_orders (
   id uuid primary key default gen_random_uuid(),
   number text not null unique check (number ~ '^VST-[0-9]{6}-[0-9]{4}$'),
   user_id uuid references auth.users(id) on delete set null,
@@ -404,23 +444,23 @@ create table if not exists public.orders (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists orders_user_id_idx on public.orders (user_id);
-create index if not exists orders_email_idx on public.orders (lower(customer_email));
-create index if not exists orders_created_at_idx on public.orders (created_at desc);
+create index if not exists vestia_orders_user_id_idx on public.vestia_orders (user_id);
+create index if not exists vestia_orders_email_idx on public.vestia_orders (lower(customer_email));
+create index if not exists vestia_orders_created_at_idx on public.vestia_orders (created_at desc);
 
-drop trigger if exists orders_set_updated_at on public.orders;
-create trigger orders_set_updated_at
-before update on public.orders
-for each row execute function public.set_updated_at();
+drop trigger if exists vestia_orders_set_updated_at on public.vestia_orders;
+create trigger vestia_orders_set_updated_at
+before update on public.vestia_orders
+for each row execute function public.vestia_set_updated_at();
 
-alter table public.orders enable row level security;
+alter table public.vestia_orders enable row level security;
 
-drop policy if exists "orders_select_own_or_admin" on public.orders;
-create policy "orders_select_own_or_admin"
-on public.orders for select
+drop policy if exists "vestia_orders_select_own_or_admin" on public.vestia_orders;
+create policy "vestia_orders_select_own_or_admin"
+on public.vestia_orders for select
 to authenticated
 using (
-  public.is_admin()
+  public.vestia_is_admin()
   or user_id = auth.uid()
   or (
     auth.uid() is not null
@@ -428,17 +468,17 @@ using (
   )
 );
 
-drop policy if exists "orders_admin_update" on public.orders;
-create policy "orders_admin_update"
-on public.orders for update
+drop policy if exists "vestia_orders_admin_update" on public.vestia_orders;
+create policy "vestia_orders_admin_update"
+on public.vestia_orders for update
 to authenticated
-using (public.is_admin())
-with check (public.is_admin());
+using (public.vestia_is_admin())
+with check (public.vestia_is_admin());
 
-create table if not exists public.order_items (
+create table if not exists public.vestia_order_items (
   id bigint generated always as identity primary key,
-  order_id uuid not null references public.orders(id) on delete cascade,
-  product_id text references public.products(id) on delete set null,
+  order_id uuid not null references public.vestia_orders(id) on delete cascade,
+  product_id text references public.vestia_products(id) on delete set null,
   name text not null,
   variant text not null,
   size text not null,
@@ -449,34 +489,34 @@ create table if not exists public.order_items (
   created_at timestamptz not null default now()
 );
 
-create index if not exists order_items_order_id_idx on public.order_items (order_id);
+create index if not exists vestia_order_items_order_id_idx on public.vestia_order_items (order_id);
 
-alter table public.order_items enable row level security;
+alter table public.vestia_order_items enable row level security;
 
-drop policy if exists "order_items_select_own_or_admin" on public.order_items;
-create policy "order_items_select_own_or_admin"
-on public.order_items for select
+drop policy if exists "vestia_order_items_select_own_or_admin" on public.vestia_order_items;
+create policy "vestia_order_items_select_own_or_admin"
+on public.vestia_order_items for select
 to authenticated
 using (
   exists (
     select 1
-      from public.orders o
-     where o.id = order_items.order_id
+      from public.vestia_orders o
+     where o.id = vestia_order_items.order_id
   )
 );
 
 -- Pedido contra entrega creado desde la web. Calcula precios, descuento y
 -- envío en el servidor a partir del catálogo real (no confía en totales del
 -- cliente) y permite pedidos de invitado (user_id = null).
-create or replace function public.create_order(p_payload jsonb)
+create or replace function public.vestia_create_order(p_payload jsonb)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public, auth, pg_temp
 as $$
 declare
-  c_free_shipping_from constant numeric(10, 2) := 35.00;
-  c_shipping_cost constant numeric(10, 2) := 4.90;
+  v_free_shipping_from numeric(10, 2) := 40.00;
+  v_shipping_cost numeric(10, 2) := 4.90;
 
   v_uid uuid := auth.uid();
   v_customer jsonb := coalesce(p_payload -> 'customer', '{}'::jsonb);
@@ -495,7 +535,7 @@ declare
   v_coupon text := upper(btrim(coalesce(p_payload ->> 'coupon', '')));
 
   v_item jsonb;
-  v_product public.products%rowtype;
+  v_product public.vestia_products%rowtype;
   v_qty integer;
   v_size text;
   v_color text;
@@ -514,6 +554,12 @@ declare
   v_order_id uuid;
   v_attempt integer;
 begin
+  -- Configuración vigente de envío (la gestiona el administrador en vestia_settings).
+  select
+    coalesce((select free_shipping_from from public.vestia_settings where id = 'store'), 40.00),
+    coalesce((select shipping_cost from public.vestia_settings where id = 'store'), 4.90)
+  into v_free_shipping_from, v_shipping_cost;
+
   -- Validación de datos de contacto y entrega
   if length(v_name) < 3 or length(v_name) > 120 then
     raise exception 'invalid_name';
@@ -561,7 +607,7 @@ begin
   if v_coupon <> '' then
     select percent
       into v_percent
-      from public.coupons
+      from public.vestia_coupons
      where code = v_coupon
        and active;
     if not found then
@@ -582,7 +628,7 @@ begin
 
     select *
       into v_product
-      from public.products
+      from public.vestia_products
      where id = coalesce(v_item ->> 'productId', '')
        and is_active;
     if not found then
@@ -631,8 +677,8 @@ begin
   end if;
 
   v_shipping := case
-    when v_discounted = 0 or v_discounted >= c_free_shipping_from then 0
-    else c_shipping_cost
+    when v_discounted = 0 or v_discounted >= v_free_shipping_from then 0
+    else v_shipping_cost
   end;
   v_total := round(v_discounted + v_shipping, 2);
 
@@ -641,7 +687,7 @@ begin
   for v_attempt in 1..10 loop
     v_number := 'VST-' || v_stamp || '-' || lpad((floor(random() * 9000) + 1000)::integer::text, 4, '0');
     begin
-      insert into public.orders (
+      insert into public.vestia_orders (
         number, user_id, customer_name, customer_phone, customer_email,
         province, district, corregimiento, address, reference, notes,
         subtotal, discount, coupon_code, shipping, total
@@ -663,7 +709,7 @@ begin
     raise exception 'order_number_generation_failed';
   end if;
 
-  insert into public.order_items (order_id, product_id, name, variant, size, color, qty, unit_price, line_total)
+  insert into public.vestia_order_items (order_id, product_id, name, variant, size, color, qty, unit_price, line_total)
   select
     v_order_id,
     (elem ->> 'productId'),
@@ -683,6 +729,7 @@ begin
     'subtotal', v_subtotal,
     'discount', v_discount,
     'coupon', nullif(v_coupon, ''),
+    'freeShippingFrom', v_free_shipping_from,
     'shipping', v_shipping,
     'total', v_total,
     'payment', 'Contra entrega',
@@ -691,23 +738,26 @@ begin
 end;
 $$;
 
-revoke all on function public.create_order(jsonb) from public;
-grant execute on function public.create_order(jsonb) to anon, authenticated, service_role;
+revoke all on function public.vestia_create_order(jsonb) from public;
+grant execute on function public.vestia_create_order(jsonb) to anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Permisos explícitos para los roles de la API (RLS sigue aplicando)
 -- ---------------------------------------------------------------------------
 
-grant select on public.products, public.product_variants, public.coupons to anon, authenticated;
-grant insert, update, delete on public.products, public.product_variants, public.coupons to authenticated;
+grant select on public.vestia_products, public.vestia_product_variants, public.vestia_coupons to anon, authenticated;
+grant insert, update, delete on public.vestia_products, public.vestia_product_variants, public.vestia_coupons to authenticated;
 
-grant select, update on public.profiles to authenticated;
-grant select, insert, delete on public.favorites to authenticated;
+grant select, update on public.vestia_profiles to authenticated;
+grant select, insert, delete on public.vestia_favorites to authenticated;
 
-grant select, update on public.orders to authenticated;
-grant select on public.order_items to authenticated;
+grant select on public.vestia_settings to anon, authenticated;
+grant insert, update, delete on public.vestia_settings to authenticated;
 
-grant select on public.newsletter_subscribers to authenticated;
+grant select, update on public.vestia_orders to authenticated;
+grant select on public.vestia_order_items to authenticated;
+
+grant select on public.vestia_newsletter_subscribers to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Storage: fotos de producto (bucket público de lectura, escritura solo admin)
@@ -733,17 +783,17 @@ drop policy if exists "vestia_products_admin_insert" on storage.objects;
 create policy "vestia_products_admin_insert"
 on storage.objects for insert
 to authenticated
-with check (bucket_id = 'vestia-products' and public.is_admin());
+with check (bucket_id = 'vestia-products' and public.vestia_is_admin());
 
 drop policy if exists "vestia_products_admin_update" on storage.objects;
 create policy "vestia_products_admin_update"
 on storage.objects for update
 to authenticated
-using (bucket_id = 'vestia-products' and public.is_admin())
-with check (bucket_id = 'vestia-products' and public.is_admin());
+using (bucket_id = 'vestia-products' and public.vestia_is_admin())
+with check (bucket_id = 'vestia-products' and public.vestia_is_admin());
 
 drop policy if exists "vestia_products_admin_delete" on storage.objects;
 create policy "vestia_products_admin_delete"
 on storage.objects for delete
 to authenticated
-using (bucket_id = 'vestia-products' and public.is_admin());
+using (bucket_id = 'vestia-products' and public.vestia_is_admin());

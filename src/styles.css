@@ -1463,27 +1463,6 @@ h2 {
   transform: rotate(3deg);
 }
 
-.look__seal {
-  position: absolute;
-  right: 6%;
-  bottom: 6%;
-  z-index: 5;
-  display: grid;
-  place-items: center;
-  width: 104px;
-  height: 104px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--butter);
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  transform: rotate(-8deg);
-  box-shadow: 0 12px 26px rgba(21, 19, 26, 0.26);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Newsletter --------------------------------------------------------------- */
 
 .newsletter {
@@ -1946,79 +1925,6 @@ h2 {
 
 .qty-stepper--lg span {
   min-width: 28px;
-}
-
-.cart-coupon {
-  padding: 14px 24px 4px;
-}
-
-.cart-coupon__form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px 4px 13px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fff;
-}
-
-.cart-coupon__form > svg {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.cart-coupon__form input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  font-size: 14px;
-  text-transform: uppercase;
-}
-
-.cart-coupon__form input::placeholder {
-  text-transform: none;
-  color: #817b87;
-}
-
-.cart-coupon__form button {
-  padding: 9px 14px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--ink);
-  color: var(--cream);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.cart-coupon__applied {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 8px 8px 12px;
-  border: 1px dashed #1a946d;
-  border-radius: 12px;
-  background: rgba(18, 128, 92, 0.09);
-  color: var(--green);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.cart-coupon__applied > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  line-height: 1.35;
-}
-
-.cart-coupon__applied .icon-plain {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  color: inherit;
 }
 
 .cart-summary {
@@ -3248,7 +3154,6 @@ h2 {
   .field select,
   .field textarea,
   .auth-modal input,
-  .cart-coupon__form input,
   .newsletter__row input,
   .sort-control select,
   .header-search input {
@@ -3577,12 +3482,6 @@ h2 {
     max-width: 380px;
   }
 
-  .look__seal {
-    width: 84px;
-    height: 84px;
-    font-size: 24px;
-  }
-
   .look__buy {
     gap: 14px;
   }
@@ -3684,10 +3583,6 @@ h2 {
 
   .cart-items {
     padding: 2px 18px;
-  }
-
-  .cart-coupon {
-    padding: 12px 18px 2px;
   }
 
   .cart-summary {
@@ -3840,7 +3735,6 @@ h2 {
 
   .cart-shipping,
   .cart-items,
-  .cart-coupon,
   .cart-summary {
     padding-inline: 14px;
   }

@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } })
 
   const { data: subscriber, error: lookupError } = await admin
-    .from('newsletter_subscribers')
+    .from('vestia_newsletter_subscribers')
     .select('id,email,status,unsubscribe_token,welcome_email_sent_at')
     .eq('email', email)
     .maybeSingle<SubscriberRow>()
@@ -65,6 +65,17 @@ Deno.serve(async (req) => {
   const replyTo = Deno.env.get('RESEND_REPLY_TO') ?? undefined
   const unsubscribeUrl = `${siteUrl}/?baja=${subscriber.unsubscribe_token}`
 
+  const { data: settingsRow } = await admin
+    .from('vestia_settings')
+    .select('free_shipping_from')
+    .eq('id', 'store')
+    .maybeSingle<{ free_shipping_from: number | string }>()
+  const freeShippingFrom = Number(settingsRow?.free_shipping_from)
+  const shippingCopy =
+    Number.isFinite(freeShippingFrom) && freeShippingFrom > 0
+      ? `Envío gratis desde $${(Math.round((freeShippingFrom + 1e-9) * 100) / 100).toFixed(2).replace('.00', '')} en todo Panamá.`
+      : 'Envío gratis en todo Panamá.'
+
   const html = `
   <!doctype html>
   <html lang="es">
@@ -77,18 +88,13 @@ Deno.serve(async (req) => {
         <div style="padding:28px 32px;">
           <h1 style="margin:0 0 12px;font-size:24px;">¡Bienvenida a Vestia!</h1>
           <p style="margin:0 0 18px;color:#55505f;line-height:1.6;">
-            Ya estás en la lista. Recibirás lanzamientos, descuentos y cupones especiales para tu próxima compra.
+            Ya estás en la lista. Recibirás lanzamientos, descuentos y novedades especiales para tu próxima compra.
           </p>
 
-          <div style="margin:22px 0;padding:22px;border-radius:18px;background:#e8ecff;text-align:center;">
-            <p style="margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#3d4670;">Tu regalo de bienvenida</p>
-            <p style="margin:0 0 8px;font-size:34px;font-weight:800;color:#2b3cff;letter-spacing:1px;">15% OFF</p>
-            <p style="margin:0;font-size:14px;color:#3d4670;">Usa el cupón <strong style="font-size:16px;">BIENVENIDA</strong> al confirmar tu pedido.</p>
+          <div style="margin:22px 0;padding:20px;border-radius:18px;background:#e8ecff;text-align:center;">
+            <p style="margin:0 0 6px;font-size:16px;font-weight:700;color:#2b3cff;">${escapeHtml(shippingCopy)}</p>
+            <p style="margin:0;font-size:14px;color:#3d4670;">Pago contra entrega: pagas en efectivo cuando recibas tu pedido.</p>
           </div>
-
-          <p style="margin:0 0 24px;color:#55505f;line-height:1.6;">
-            Envío gratis desde $35 en todo Panamá. Pago contra entrega: pagas en efectivo cuando recibas tu pedido.
-          </p>
 
           <div style="text-align:center;">
             <a href="${escapeHtml(siteUrl)}" style="display:inline-block;padding:14px 26px;border-radius:999px;background:#15131a;color:#ffffff;font-weight:700;text-decoration:none;font-size:15px;">
@@ -107,11 +113,10 @@ Deno.serve(async (req) => {
   const text = [
     'Vestia · ¡Bienvenida!',
     '',
-    'Ya estás en la lista. Recibirás lanzamientos, descuentos y cupones especiales.',
+    'Ya estás en la lista. Recibirás lanzamientos, descuentos y novedades especiales.',
     '',
-    'Tu regalo de bienvenida: 15% OFF con el cupón BIENVENIDA.',
-    '',
-    'Envío gratis desde $35 en todo Panamá. Pago contra entrega.',
+    shippingCopy,
+    'Pago contra entrega.',
     '',
     `Ver la colección: ${siteUrl}`,
     '',
@@ -128,7 +133,7 @@ Deno.serve(async (req) => {
       from: fromEmail,
       to: [subscriber.email],
       ...(replyTo ? { reply_to: replyTo } : {}),
-      subject: 'Bienvenida a Vestia: tu 15% de descuento 🎁',
+      subject: 'Bienvenida a Vestia: novedades y ofertas',
       html,
       text,
       headers: {
@@ -144,7 +149,7 @@ Deno.serve(async (req) => {
   }
 
   await admin
-    .from('newsletter_subscribers')
+    .from('vestia_newsletter_subscribers')
     .update({
       welcome_email_sent_at: new Date().toISOString(),
       welcome_email_id: result.id ?? null,

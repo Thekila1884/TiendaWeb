@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } })
 
   const { data: order, error: orderError } = await admin
-    .from('orders')
+    .from('vestia_orders')
     .select(
       'id,number,customer_name,customer_email,customer_phone,province,district,corregimiento,address,reference,notes,subtotal,discount,coupon_code,shipping,total,payment_method,confirmation_email_sent_at,created_at',
     )
@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
   if (order.confirmation_email_sent_at) return json({ ok: true, alreadySent: true })
 
   const { data: items, error: itemsError } = await admin
-    .from('order_items')
+    .from('vestia_order_items')
     .select('name,variant,qty,line_total')
     .eq('order_id', order.id)
     .returns<OrderItemRow[]>()
@@ -233,7 +233,7 @@ Deno.serve(async (req) => {
   }
 
   await admin
-    .from('orders')
+    .from('vestia_orders')
     .update({
       confirmation_email_sent_at: new Date().toISOString(),
       confirmation_email_id: result.id ?? null,

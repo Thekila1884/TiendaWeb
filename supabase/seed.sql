@@ -1,8 +1,10 @@
--- Vestia · catálogo inicial y cupones (mismos datos que src/data/products.ts)
+-- Vestia · catálogo inicial (mismos datos que src/data/products.ts)
 -- Se puede ejecutar después de la migración inicial. No sobrescribe cambios
 -- hechos desde el panel/admin (on conflict do nothing).
+-- Los cupones quedan desactivados por ahora: la tabla public.vestia_coupons y
+-- la lógica de cupones en public.vestia_create_order se conservan para el futuro.
 
-insert into public.products
+insert into public.vestia_products
   (id, name, category, price, old_price, rating, reviews, art, tile, description, colors, sizes, deal, stock_left, collection, sort_order)
 values
   (
@@ -79,9 +81,10 @@ values
   )
 on conflict (id) do nothing;
 
-insert into public.coupons (code, percent, label)
-values
-  ('BIENVENIDA', 15, '15% de descuento en tu primera compra'),
-  ('VESTIA10', 10, '10% de descuento en todo'),
-  ('LOOK15', 15, '15% extra en el look completo')
-on conflict (code) do nothing;
+-- Cupones desactivados por ahora. Para reactivarlos más adelante:
+-- insert into public.vestia_coupons (code, percent, label)
+-- values
+--   ('BIENVENIDA', 15, '15% de descuento en tu primera compra'),
+--   ('VESTIA10', 10, '10% de descuento en todo'),
+--   ('LOOK15', 15, '15% extra en el look completo')
+-- on conflict (code) do nothing;

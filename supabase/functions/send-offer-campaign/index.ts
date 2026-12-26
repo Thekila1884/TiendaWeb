@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
   let isAdmin = userData.user.app_metadata?.role === 'admin'
   if (!isAdmin) {
     const { data: adminRow } = await admin
-      .from('admin_users')
+      .from('vestia_admin_users')
       .select('user_id')
       .eq('user_id', userData.user.id)
       .maybeSingle()
@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
   const subscribers: SubscriberRow[] = []
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await admin
-      .from('newsletter_subscribers')
+      .from('vestia_newsletter_subscribers')
       .select('email,unsubscribe_token')
       .eq('status', 'subscribed')
       .order('subscribed_at', { ascending: true })
