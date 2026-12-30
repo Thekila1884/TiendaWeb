@@ -9,7 +9,6 @@ type Props = {
   onToggleFavorite: (id: string) => void
   onQuickView: (product: Product) => void
   onAdd: (product: Product) => void
-  onView3D: (product: Product) => void
 }
 
 export function ProductCard({ product, dark = false, favorite, onToggleFavorite, onQuickView, onAdd, onView3D }: Props) {

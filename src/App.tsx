@@ -202,7 +202,6 @@ export default function App() {
   const [newsletterDone, setNewsletterDone] = useState(false)
   const [newsletterError, setNewsletterError] = useState('')
   const [newsletterSubmitting, setNewsletterSubmitting] = useState(false)
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
 
