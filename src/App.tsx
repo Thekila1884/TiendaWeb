@@ -1097,7 +1097,6 @@ export default function App() {
                   onToggleFavorite={toggleFavorite}
                   onQuickView={openQuickView}
                   onAdd={(item) => addToCart(item)}
-                  onView3D={() => setSelectedProduct(product)}
                 />
               ))}
             </div>
@@ -1156,7 +1155,6 @@ export default function App() {
                     onToggleFavorite={toggleFavorite}
                     onQuickView={openQuickView}
                     onAdd={(item) => addToCart(item)}
-                    onView3D={() => setSelectedProduct(product)}
                   />
                 ))}
               </div>
