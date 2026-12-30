@@ -202,6 +202,7 @@ export default function App() {
   const [newsletterDone, setNewsletterDone] = useState(false)
   const [newsletterError, setNewsletterError] = useState('')
   const [newsletterSubmitting, setNewsletterSubmitting] = useState(false)
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
 
@@ -1097,6 +1098,7 @@ export default function App() {
                   onToggleFavorite={toggleFavorite}
                   onQuickView={openQuickView}
                   onAdd={(item) => addToCart(item)}
+                  onView3D={() => setSelectedProduct(product)}
                 />
               ))}
             </div>
@@ -1155,6 +1157,7 @@ export default function App() {
                     onToggleFavorite={toggleFavorite}
                     onQuickView={openQuickView}
                     onAdd={(item) => addToCart(item)}
+                    onView3D={() => setSelectedProduct(product)}
                   />
                 ))}
               </div>

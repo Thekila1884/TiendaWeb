@@ -9,9 +9,10 @@ type Props = {
   onToggleFavorite: (id: string) => void
   onQuickView: (product: Product) => void
   onAdd: (product: Product) => void
+  onView3D: (product: Product) => void
 }
 
-export function ProductCard({ product, dark = false, favorite, onToggleFavorite, onQuickView, onAdd }: Props) {
+export function ProductCard({ product, dark = false, favorite, onToggleFavorite, onQuickView, onAdd, onView3D }: Props) {
   const discount = discountPercent(product)
 const isAccesorios = product.category === 'Accesorios'
   return (
@@ -47,7 +48,7 @@ const isAccesorios = product.category === 'Accesorios'
           <button
             type="button"
             className={`product-card__view3d ${!isAccesorios ? 'visible' : ''}`}
-            onClick={() => window.open(`/3d/${product.id}`, '_blank')}
+            onClick={() => onView3D(product)}
             aria-label={`Ver ${product.name} en 3D`}
             title="Ver en 3D"
           >
