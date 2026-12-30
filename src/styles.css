@@ -3870,3 +3870,201 @@ h2 {
     animation: none;
   }
 }
+
+/* === Visualización 3D === */
+
+.three-d-section {
+  padding: 40px 20px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.three-d__content {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.three-d__hero {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.three-d__hero h2 {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4vw, 44px);
+  letter-spacing: -0.03em;
+  margin-bottom: 12px;
+}
+
+.three-d__hero p {
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 600px;
+  margin: 0 auto 24px;
+}
+
+.three-d__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 20px;
+}
+
+.three-d__product-card {
+  perspective: 1000px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  transition: transform 0.3s var(--ease);
+}
+
+.three-d__product-card:hover {
+  transform: rotateY(8deg) rotateX(5deg);
+}
+
+.three-d__product-card__inner {
+  position: relative;
+  width: 100%;
+  height: 350px;
+  text-align: center;
+  transition: transform 0.6s;
+  transform-style: preserve-3d;
+}
+
+.three-d__product-card__front,
+.three-d__product-card__back {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  border-radius: 16px;
+}
+
+.three-d__product-card__front {
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+}
+
+.three-d__product-card__front img {
+  width: 100%;
+  height: 200px;
+  object-fit: cover;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.three-d__product-card__front .garment-art {
+  width: 80px;
+  height: 80px;
+  margin: 20px auto;
+}
+
+.three-d__product-card__front h3 {
+  font-size: 16px;
+  margin: 12px 0 4px;
+}
+
+.three-d__product-card__front small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.three-d__product-card__back {
+  background: var(--paper-2);
+  transform: rotateY(180deg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.three-d__product-card__back svg {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 12px;
+  color: var(--cobalt);
+}
+
+.three-d__product-card__back h3 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
+.three-d__product-card__back small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.three-d__placeholder {
+  min-height: 350px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.three-d__placeholder-svg {
+  width: 80px;
+  height: 80px;
+  margin-bottom: 16px;
+}
+
+.three-d__placeholder__text {
+  text-align: center;
+}
+
+.three-d__instructions {
+  background: var(--paper-2);
+  padding: 20px;
+  border-radius: 16px;
+  margin-top: 24px;
+}
+
+@media (max-width: 760px) {
+  .three-d__product-card {
+    height: auto;
+  }
+
+  .three-d__product-card__inner {
+    height: 250px;
+  }
+
+  .three-d__product-card__front img {
+    height: 150px;
+  }
+
+  .three-d__instructions {
+    padding: 16px;
+  }
+}
+
+/* Hover effect for product cards in the regular grid too */
+.product-card:hover {
+  transform: translateY(-4px);
+}
+
+/* Botón Ver en 3D */
+.product-card__view3d {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 10;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.product-card__view3d.visible {
+  opacity: 1;
+}
+
+.product-card:hover .product-card__view3d {
+  opacity: 1;
+}
+
+.product-card__view3d svg {
+  width: 24px;
+  height: 24px;
+}
